@@ -1,30 +1,38 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import {
-  INITIAL_TRAJECTORY_MODULES,
-  QUIZ_QUESTIONS,
-  TrajectoryModule,
-} from '@/lib/data';
+import Link from 'next/link';
+import { TrajectoryModule } from '@/lib/data';
 import { useApp } from './AppProvider';
 import { ScrollReveal } from './ScrollReveal';
+import { CustomizedName, RoleBadge, UserAvatar } from './UserAvatar';
+
+type RichModule = TrajectoryModule & { coins: number };
 
 export function TrajectoryClient() {
-  const { completedModules, leaderboard, awardXp } = useApp();
+  const { user, trajectories, leaderboard, shopItems, awardXp } = useApp();
 
-  // Modal state for trajectory node
-  const [activeModule, setActiveModule] = useState<TrajectoryModule | null>(
-    null
+  const [selectedTrackSlug, setSelectedTrackSlug] =
+    useState<string>('frontend-ui');
+  const [activeModule, setActiveModule] = useState<RichModule | null>(null);
+
+  const [questionIdx, setQuestionIdx] = useState<number>(0);
+  const [selectedOption, setSelectedOption] = useState<string | null>(null);
+
+  const activeTrack = useMemo(
+    () =>
+      trajectories.find((t) => t.slug === selectedTrackSlug) ?? trajectories[0],
+    [trajectories, selectedTrackSlug]
   );
 
-  // Quiz state (starts on Question 2 index=1 to showcase the exact CSS transform question on first view, cycling through all 5)
-  const [questionIdx, setQuestionIdx] = useState<number>(1);
-  const [selectedOption, setSelectedOption] = useState<string | null>('B');
-  const [answeredIds, setAnsweredIds] = useState<number[]>([]);
+  const isNodeCompleted = (modId: number) =>
+    user.completedTrajectoryNodes.includes(`${activeTrack.slug}:${modId}`);
 
   const modules = useMemo(() => {
-    return INITIAL_TRAJECTORY_MODULES.map((mod) => {
-      const isDone = completedModules.includes(mod.id);
+    return activeTrack.modules.map((mod) => {
+      const isDone = user.completedTrajectoryNodes.includes(
+        `${activeTrack.slug}:${mod.id}`
+      );
       if (isDone) {
         return {
           ...mod,
@@ -33,58 +41,71 @@ export function TrajectoryClient() {
           statusLabel: 'Пройдено ✓',
         };
       }
-      // If previous module is completed, unlock or set in_progress
-      const prevDone = mod.id === 1 || completedModules.includes(mod.id - 1);
+      const prevDone =
+        mod.id === 1 ||
+        user.completedTrajectoryNodes.includes(
+          `${activeTrack.slug}:${mod.id - 1}`
+        );
       if (prevDone && mod.status === 'locked') {
         return {
           ...mod,
           status: 'next' as const,
-          statusLabel: 'Следующий этап',
+          statusLabel: 'Доступно к прохождению',
         };
       }
       return mod;
     });
-  }, [completedModules]);
+  }, [activeTrack, user.completedTrajectoryNodes]);
 
   const overallProgress = useMemo(() => {
-    // Default [1,2] completed + module 3 at 68% => (100 + 100 + 68 + 42) / 5 -> 62% on initial state
-    const baseDone = modules.reduce((acc, m) => acc + m.progress, 0);
-    const calc = Math.min(100, Math.round((baseDone + 42) / 5));
-    return completedModules.length >= 5 ? 100 : calc;
-  }, [modules, completedModules.length]);
+    if (!modules.length) return 0;
+    const total = modules.reduce((acc, m) => acc + m.progress, 0);
+    return Math.min(100, Math.round(total / modules.length));
+  }, [modules]);
 
   const topRowModules = modules.filter((m) => m.row === 'top');
   const bottomRowModules = modules.filter((m) => m.row === 'bottom');
 
-  const currentQuestion = QUIZ_QUESTIONS[questionIdx];
+  const safeQIdx = questionIdx % Math.max(1, activeTrack.quiz.length);
+  const currentQuestion = activeTrack.quiz[safeQIdx];
   const isCorrectSelection =
-    selectedOption === currentQuestion.correctKey;
+    currentQuestion && selectedOption === currentQuestion.correctKey;
 
-  const handleSelectOption = (key: string) => {
+  const handleSelectOption = async (key: string) => {
+    if (!currentQuestion) return;
     setSelectedOption(key);
+    const quizKey = `${activeTrack.slug}:${currentQuestion.id}`;
     if (
       key === currentQuestion.correctKey &&
-      !answeredIds.includes(currentQuestion.id)
+      !user.completedQuizzes.includes(quizKey)
     ) {
-      setAnsweredIds((prev) => [...prev, currentQuestion.id]);
-      awardXp(
+      await awardXp(
         currentQuestion.xpReward,
-        `Верный ответ в мини-тесте (Вопрос ${questionIdx + 1})`
+        `Верный ответ в тесте «${activeTrack.title}»`,
+        {
+          coins: currentQuestion.coinsReward ?? 40,
+          quizKey,
+        }
       );
     }
   };
 
   const handleNextQuestion = () => {
-    const nextIdx = (questionIdx + 1) % QUIZ_QUESTIONS.length;
-    setQuestionIdx(nextIdx);
+    setQuestionIdx((i) => (i + 1) % activeTrack.quiz.length);
     setSelectedOption(null);
   };
 
-  const handleCompleteModule = (mod: TrajectoryModule) => {
-    if (completedModules.includes(mod.id)) return;
-    awardXp(mod.xp, `Модуль «${mod.title}» успешно завершён!`, {
-      moduleId: mod.id,
-    });
+  const handleCompleteModule = async (mod: RichModule) => {
+    const nodeKey = `${activeTrack.slug}:${mod.id}`;
+    if (user.completedTrajectoryNodes.includes(nodeKey)) return;
+    await awardXp(
+      mod.xp,
+      `Модуль «${mod.title}» (${activeTrack.title}) завершён!`,
+      {
+        coins: mod.coins,
+        trajectoryNode: nodeKey,
+      }
+    );
     setActiveModule({
       ...mod,
       status: 'completed',
@@ -93,7 +114,7 @@ export function TrajectoryClient() {
     });
   };
 
-  const renderNode = (mod: TrajectoryModule) => {
+  const renderNode = (mod: RichModule) => {
     const badgeClass =
       mod.status === 'completed'
         ? 'pill-emerald'
@@ -123,8 +144,10 @@ export function TrajectoryClient() {
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
+            justifyContent: 'space-between',
+            gap: '8px',
             marginBottom: '12px',
+            flexWrap: 'wrap',
           }}
         >
           <span
@@ -135,12 +158,13 @@ export function TrajectoryClient() {
           </span>
           <span
             style={{
-              fontSize: '12.5px',
+              fontSize: '12px',
               fontWeight: 700,
               color: statusColor,
             }}
           >
-            +{mod.xp} XP
+            +{mod.xp} XP •{' '}
+            <span style={{ color: 'var(--amber)' }}>+{mod.coins} 🪙</span>
           </span>
         </div>
 
@@ -171,24 +195,80 @@ export function TrajectoryClient() {
   return (
     <div style={{ padding: '44px 0 36px' }}>
       <div className="container">
-        {/* PAGE HEADER */}
+        {/* PAGE HEADER & TRACK SWITCHER */}
         <ScrollReveal>
-          <span
-            className="pill-badge pill-primary"
-            style={{ marginBottom: '14px' }}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px',
+              marginBottom: '14px',
+            }}
           >
-            🗺 ИНТЕРАКТИВНАЯ КАРТА НАВЫКОВ
-          </span>
+            <span className="pill-badge pill-primary">
+              🗺 КАРЬЕРНЫЕ ТРАЕКТОРИИ И КАРТЫ НАВЫКОВ
+            </span>
+            <Link href="/shop" className="coin-pill">
+              🪙 Ваш баланс: {user.coins} монет → Магазин кастомизации
+            </Link>
+          </div>
+
           <h1 className="h1-display" style={{ marginBottom: '12px' }}>
-            Траектория обучения Frontend &amp; UI
+            {activeTrack.title}
           </h1>
           <p
             className="body-regular"
-            style={{ maxWidth: '720px', marginBottom: '30px' }}
+            style={{ maxWidth: '760px', marginBottom: '22px' }}
           >
-            Наглядная карта модулей с прогрессом прохождения, наградами XP и
-            интерактивным тестом знаний.
+            {activeTrack.subtitle}
           </p>
+
+          {/* CAREER TRACK SELECTOR */}
+          <div
+            className="surface-card"
+            style={{
+              padding: '14px 18px',
+              borderRadius: '18px',
+              marginBottom: '28px',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '10px',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              {trajectories.map((track) => {
+                const isSelected = track.slug === activeTrack.slug;
+                return (
+                  <button
+                    key={track.slug}
+                    type="button"
+                    className={
+                      isSelected
+                        ? 'btn btn-primary btn-sm'
+                        : 'btn btn-secondary btn-sm'
+                    }
+                    onClick={() => {
+                      setSelectedTrackSlug(track.slug);
+                      setQuestionIdx(0);
+                      setSelectedOption(null);
+                    }}
+                  >
+                    <span>{track.title}</span>
+                    <span style={{ opacity: 0.85, fontSize: '12px' }}>
+                      (+{track.totalCoins} 🪙)
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Куратор трека: <strong>{activeTrack.mentorName}</strong>
+            </div>
+          </div>
         </ScrollReveal>
 
         {/* INTERACTIVE SKILL MAP */}
@@ -207,7 +287,7 @@ export function TrajectoryClient() {
               }}
             >
               <div style={{ fontSize: '16px', fontWeight: 700 }}>
-                Общий прогресс траектории: {overallProgress}%
+                Прогресс траектории «{activeTrack.title}»: {overallProgress}%
               </div>
               <div style={{ flex: '1 1 260px' }}>
                 <div className="xp-track">
@@ -217,6 +297,10 @@ export function TrajectoryClient() {
                   />
                 </div>
               </div>
+              <span className="pill-badge pill-amber" style={{ textTransform: 'none' }}>
+                Всего за трек: +{activeTrack.totalXp} XP • +{activeTrack.totalCoins}{' '}
+                🪙
+              </span>
             </div>
 
             <div className="trajectory-track-wrapper">
@@ -243,19 +327,171 @@ export function TrajectoryClient() {
                 color: 'var(--text-secondary)',
               }}
             >
-              💡 Клик по любому узлу карты открывает модальное окно с программой
-              модуля и практическими заданиями.
+              💡 Откройте любой модуль карты, изучите уроки и сдайте практику для
+              получения опыта XP и монет 🪙.
             </div>
           </section>
         </ScrollReveal>
 
         {/* INTERACTIVE MINI-QUIZ */}
-        <ScrollReveal delayMs={120}>
-          <section
-            id="quiz"
-            className="surface-card"
-            style={{ padding: '32px', marginBottom: '36px' }}
-          >
+        {currentQuestion && (
+          <ScrollReveal delayMs={120}>
+            <section
+              id="quiz"
+              className="surface-card"
+              style={{ padding: '32px', marginBottom: '36px' }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  marginBottom: '18px',
+                }}
+              >
+                <span className="pill-badge pill-emerald">
+                  🎯 МИНИ-ТЕСТ ТРАЕКТОРИИ • +{currentQuestion.xpReward} XP • +
+                  {currentQuestion.coinsReward} 🪙
+                </span>
+                <span
+                  style={{
+                    fontSize: '13.5px',
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Вопрос {safeQIdx + 1} из {activeTrack.quiz.length}
+                </span>
+              </div>
+
+              <h2
+                style={{
+                  fontSize: 'clamp(20px, 2.2vw, 25px)',
+                  fontWeight: 700,
+                  lineHeight: 1.35,
+                  marginBottom: '24px',
+                  maxWidth: '820px',
+                }}
+              >
+                {currentQuestion.question}
+              </h2>
+
+              <div
+                className="quiz-options-grid"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: '14px',
+                  marginBottom: '24px',
+                }}
+              >
+                {currentQuestion.options.map((opt) => {
+                  const isSelected = selectedOption === opt.key;
+                  const isOptionCorrect = opt.key === currentQuestion.correctKey;
+
+                  let borderStyle = '1.5px solid var(--border)';
+                  let bgStyle = 'var(--surface-card-inner)';
+                  if (isSelected && isOptionCorrect) {
+                    borderStyle = '1.5px solid var(--emerald)';
+                    bgStyle = 'rgba(16, 185, 129, 0.1)';
+                  } else if (isSelected && !isOptionCorrect) {
+                    borderStyle = '1.5px solid var(--danger)';
+                    bgStyle = 'rgba(239, 68, 68, 0.1)';
+                  }
+
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => handleSelectOption(opt.key)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '12px',
+                        padding: '16px 18px',
+                        borderRadius: '14px',
+                        background: bgStyle,
+                        border: borderStyle,
+                        color: 'var(--text-primary)',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        fontSize: '14.5px',
+                        fontWeight: isSelected ? 700 : 500,
+                        transition: 'all 0.2s ease',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '28px',
+                          height: '28px',
+                          borderRadius: '50%',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: '12.5px',
+                          fontWeight: 700,
+                          flexShrink: 0,
+                          background:
+                            isSelected && isOptionCorrect
+                              ? 'rgba(16, 185, 129, 0.22)'
+                              : 'rgba(148, 163, 184, 0.15)',
+                          color:
+                            isSelected && isOptionCorrect
+                              ? 'var(--emerald)'
+                              : 'var(--text-secondary)',
+                        }}
+                      >
+                        {opt.key}
+                      </span>
+                      <span>
+                        {opt.text} {isSelected && isOptionCorrect ? '✓' : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '18px',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleNextQuestion}
+                >
+                  Следующий вопрос →
+                </button>
+
+                {selectedOption && (
+                  <span
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      color: isCorrectSelection
+                        ? 'var(--emerald)'
+                        : 'var(--danger)',
+                    }}
+                  >
+                    {isCorrectSelection
+                      ? currentQuestion.explanation
+                      : 'Не совсем так — попробуйте выбрать другой вариант!'}
+                  </span>
+                )}
+              </div>
+            </section>
+          </ScrollReveal>
+        )}
+
+        {/* CUSTOMIZED LEADERBOARD */}
+        <ScrollReveal delayMs={150}>
+          <section className="surface-card" style={{ padding: '30px' }}>
             <div
               style={{
                 display: 'flex',
@@ -266,156 +502,13 @@ export function TrajectoryClient() {
                 marginBottom: '18px',
               }}
             >
-              <span className="pill-badge pill-emerald">
-                🎯 МИНИ-ТЕСТ • +{currentQuestion.xpReward} XP
-              </span>
-              <span
-                style={{
-                  fontSize: '13.5px',
-                  fontWeight: 600,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                Вопрос {questionIdx + 1} из {QUIZ_QUESTIONS.length}
+              <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                🏆 Рейтинг участников платформы
+              </h2>
+              <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                Отображаются кастомные рамки, титулы и цветные никнеймы из Магазина
               </span>
             </div>
-
-            <h2
-              style={{
-                fontSize: 'clamp(20px, 2.2vw, 26px)',
-                fontWeight: 700,
-                lineHeight: 1.35,
-                marginBottom: '24px',
-                maxWidth: '780px',
-              }}
-            >
-              {currentQuestion.question}
-            </h2>
-
-            <div
-              className="quiz-options-grid"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                gap: '14px',
-                marginBottom: '24px',
-              }}
-            >
-              {currentQuestion.options.map((opt) => {
-                const isSelected = selectedOption === opt.key;
-                const isOptionCorrect =
-                  opt.key === currentQuestion.correctKey;
-
-                let borderStyle = '1.5px solid var(--border)';
-                let bgStyle = 'var(--surface-card-inner)';
-                if (isSelected && isOptionCorrect) {
-                  borderStyle = '1.5px solid var(--emerald)';
-                  bgStyle = 'rgba(16, 185, 129, 0.1)';
-                } else if (isSelected && !isOptionCorrect) {
-                  borderStyle = '1.5px solid var(--danger)';
-                  bgStyle = 'rgba(239, 68, 68, 0.1)';
-                }
-
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    onClick={() => handleSelectOption(opt.key)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      padding: '16px 18px',
-                      borderRadius: '14px',
-                      background: bgStyle,
-                      border: borderStyle,
-                      color: 'var(--text-primary)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      fontSize: '14.5px',
-                      fontWeight: isSelected ? 700 : 500,
-                      transition: 'all 0.2s ease',
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: '28px',
-                        height: '28px',
-                        borderRadius: '50%',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        flexShrink: 0,
-                        background:
-                          isSelected && isOptionCorrect
-                            ? 'rgba(16, 185, 129, 0.22)'
-                            : 'rgba(148, 163, 184, 0.15)',
-                        color:
-                          isSelected && isOptionCorrect
-                            ? 'var(--emerald)'
-                            : 'var(--text-secondary)',
-                      }}
-                    >
-                      {opt.key}
-                    </span>
-                    <span>
-                      {opt.text}{' '}
-                      {isSelected && isOptionCorrect ? '✓' : ''}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '18px',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={handleNextQuestion}
-              >
-                Следующий вопрос →
-              </button>
-
-              {selectedOption && (
-                <span
-                  style={{
-                    fontSize: '14px',
-                    fontWeight: 600,
-                    color: isCorrectSelection
-                      ? 'var(--emerald)'
-                      : 'var(--danger)',
-                  }}
-                >
-                  {isCorrectSelection
-                    ? currentQuestion.explanation
-                    : 'Не совсем так — попробуйте выбрать другой вариант!'}
-                </span>
-              )}
-            </div>
-          </section>
-        </ScrollReveal>
-
-        {/* LEADERBOARD: TOP STUDENTS OF THE WEEK */}
-        <ScrollReveal delayMs={150}>
-          <section className="surface-card" style={{ padding: '30px' }}>
-            <h2
-              style={{
-                fontSize: '20px',
-                fontWeight: 700,
-                marginBottom: '18px',
-              }}
-            >
-              Топ студентов недели
-            </h2>
 
             <div
               className="leaderboard-grid"
@@ -425,48 +518,77 @@ export function TrajectoryClient() {
                 gap: '16px',
               }}
             >
-              {leaderboard.slice(0, 3).map((student) => {
-                const titleColor =
-                  student.rank === 1
-                    ? 'var(--amber)'
-                    : student.rank === 2
-                      ? 'var(--cyan)'
-                      : '#818cf8';
-
-                return (
-                  <div
-                    key={student.id}
-                    style={{
-                      padding: '20px',
-                      borderRadius: '16px',
-                      background: 'var(--surface-card-inner)',
-                      border: student.isCurrentUser
-                        ? '1.5px solid var(--primary)'
-                        : '1px solid var(--border)',
-                    }}
-                  >
+              {leaderboard.slice(0, 6).map((entry) => (
+                <div
+                  key={entry.id}
+                  style={{
+                    padding: '18px',
+                    borderRadius: '16px',
+                    background: 'var(--surface-card-inner)',
+                    border: entry.isCurrentUser
+                      ? '1.5px solid var(--primary)'
+                      : '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '13px',
+                  }}
+                >
+                  <UserAvatar
+                    name={entry.name}
+                    customization={entry.customization}
+                    shopItems={shopItems}
+                    size={48}
+                  />
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div
                       style={{
-                        fontSize: '17px',
-                        fontWeight: 800,
-                        color: titleColor,
-                        marginBottom: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        flexWrap: 'wrap',
                       }}
                     >
-                      #{student.rank} {student.name}
+                      <span
+                        style={{
+                          fontWeight: 800,
+                          fontSize: '13px',
+                          color:
+                            entry.rank === 1
+                              ? 'var(--amber)'
+                              : entry.rank === 2
+                                ? 'var(--cyan)'
+                                : '#818cf8',
+                        }}
+                      >
+                        #{entry.rank}
+                      </span>
+                      <CustomizedName
+                        name={entry.name}
+                        customization={entry.customization}
+                        shopItems={shopItems}
+                        showTitle
+                      />
                     </div>
                     <div
                       style={{
-                        fontSize: '13.5px',
+                        marginTop: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                        fontSize: '12px',
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      {student.xp.toLocaleString('ru-RU')} XP •{' '}
-                      {student.streakDays} дней подряд
+                      {entry.role && <RoleBadge role={entry.role} />}
+                      <span>Ур. {entry.level ?? 7}</span>
+                      <span style={{ color: 'var(--emerald)', fontWeight: 700 }}>
+                        {entry.xp.toLocaleString('ru-RU')} XP
+                      </span>
                     </div>
                   </div>
-                );
-              })}
+                </div>
+              ))}
             </div>
           </section>
         </ScrollReveal>
@@ -495,7 +617,8 @@ export function TrajectoryClient() {
                   className="pill-badge pill-primary"
                   style={{ marginBottom: '8px' }}
                 >
-                  Модуль {activeModule.stepNumber} • +{activeModule.xp} XP
+                  Модуль {activeModule.stepNumber} • +{activeModule.xp} XP • +
+                  {activeModule.coins} 🪙
                 </span>
                 <h3 style={{ fontSize: '22px', fontWeight: 800 }}>
                   {activeModule.title}
@@ -530,7 +653,9 @@ export function TrajectoryClient() {
               >
                 Темы и уроки модуля:
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div
+                style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+              >
                 {activeModule.lessons.map((lesson, i) => (
                   <div
                     key={i}
@@ -561,7 +686,7 @@ export function TrajectoryClient() {
               <strong>Практическое задание:</strong> {activeModule.practiceTask}
             </div>
 
-            {completedModules.includes(activeModule.id) ? (
+            {isNodeCompleted(activeModule.id) ? (
               <div
                 style={{
                   padding: '13px 16px',
@@ -572,7 +697,8 @@ export function TrajectoryClient() {
                   textAlign: 'center',
                 }}
               >
-                ✓ Модуль пройден (+{activeModule.xp} XP получено)
+                ✓ Модуль пройден (+{activeModule.xp} XP и +{activeModule.coins} 🪙
+                получено)
               </div>
             ) : (
               <button
@@ -581,7 +707,8 @@ export function TrajectoryClient() {
                 style={{ width: '100%' }}
                 onClick={() => handleCompleteModule(activeModule)}
               >
-                Сдать практику и получить +{activeModule.xp} XP
+                Сдать практику и получить +{activeModule.xp} XP и +
+                {activeModule.coins} 🪙
               </button>
             )}
           </div>

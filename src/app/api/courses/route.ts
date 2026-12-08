@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
-import { fetchCoursesFromDb, getDatabaseUrl } from '@/lib/db';
+import { getDatabaseUrl } from '@/lib/db';
+import { getPlatformState } from '@/lib/platform-store';
 
 export async function GET() {
-  const courses = await fetchCoursesFromDb();
+  const state = await getPlatformState();
   return NextResponse.json({
     ok: true,
     dbConnected: Boolean(getDatabaseUrl()),
-    courses,
+    courses: state.courses,
   });
 }

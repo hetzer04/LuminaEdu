@@ -4,19 +4,47 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useApp } from './AppProvider';
-
-const NAV_ITEMS = [
-  { href: '/', label: 'Главная' },
-  { href: '/courses', label: 'Курсы' },
-  { href: '/trajectory', label: 'Траектория' },
-  { href: '/mentors', label: 'Менторы' },
-  { href: '/contacts', label: 'Контакты' },
-];
+import { RoleBadge, UserAvatar } from './UserAvatar';
 
 export function Header() {
   const pathname = usePathname();
-  const { theme, toggleTheme, xp, level } = useApp();
+  const {
+    theme,
+    toggleTheme,
+    user,
+    xp,
+    coins,
+    level,
+    shopItems,
+    pendingSubmissionsCount,
+    openAuthModal,
+  } = useApp();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  const navItems = [
+    { href: '/', label: 'Главная' },
+    { href: '/courses', label: 'Курсы' },
+    { href: '/trajectory', label: 'Траектории' },
+    { href: '/shop', label: 'Магазин 🪙' },
+    { href: '/chat', label: 'Чаты и группы' },
+  ];
+
+  if (user.role === 'mentor' || user.role === 'admin') {
+    navItems.push({
+      href: '/mentor',
+      label:
+        pendingSubmissionsCount > 0
+          ? `Ревью (${pendingSubmissionsCount})`
+          : 'Панель ментора',
+    });
+  }
+
+  if (user.role === 'admin') {
+    navItems.push({
+      href: '/admin',
+      label: 'Админ',
+    });
+  }
 
   return (
     <header className="site-header">
@@ -26,8 +54,12 @@ export function Header() {
           <span>LuminaEdu</span>
         </Link>
 
-        <nav className="main-nav" aria-label="Основная навигация">
-          {NAV_ITEMS.map((item) => {
+        <nav
+          className="main-nav"
+          aria-label="Основная навигация"
+          style={{ gap: '20px' }}
+        >
+          {navItems.map((item) => {
             const isActive =
               item.href === '/'
                 ? pathname === '/'
@@ -37,6 +69,7 @@ export function Header() {
                 key={item.href}
                 href={item.href}
                 className={`nav-link ${isActive ? 'active' : ''}`}
+                style={{ whiteSpace: 'nowrap' }}
               >
                 {item.label}
               </Link>
@@ -44,28 +77,75 @@ export function Header() {
           })}
         </nav>
 
-        <div className="header-actions">
+        <div className="header-actions" style={{ gap: '9px' }}>
+          <Link
+            href="/shop"
+            className="coin-pill desktop-cabinet-btn"
+            title="Баланс монет для кастомизации профиля"
+          >
+            <span>🪙</span>
+            <span>{coins.toLocaleString('ru-RU')}</span>
+          </Link>
+
           <button
             type="button"
             className="theme-toggle"
             onClick={toggleTheme}
             aria-label="Переключить светлую и тёмную тему"
-            title="Переключить тему (сохраняется в localStorage)"
+            title="Переключить тему"
           >
             <span style={{ fontSize: '15px' }}>
               {theme === 'dark' ? '☾' : '☀'}
             </span>
-            <span className="theme-label-text">
-              {theme === 'dark' ? 'Dark' : 'Light'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm desktop-cabinet-btn"
+            onClick={openAuthModal}
+            style={{ padding: '7px 11px' }}
+            title="Сменить роль (Студент / Ментор / Админ) или войти"
+          >
+            <RoleBadge role={user.role} />
+            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+              ▾
             </span>
           </button>
 
           <Link
             href="/dashboard"
-            className="btn btn-primary btn-sm desktop-cabinet-btn"
-            style={{ padding: '10px 18px' }}
+            className="desktop-cabinet-btn"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '9px',
+              padding: '5px 13px 5px 6px',
+              borderRadius: '999px',
+              background: 'var(--surface)',
+              border: '1px solid var(--border-strong)',
+            }}
+            title="Открыть профиль и кастомизацию"
           >
-            <span>Личный кабинет</span>
+            <UserAvatar
+              name={user.name}
+              customization={user.customization}
+              shopItems={shopItems}
+              size={32}
+            />
+            <div style={{ lineHeight: 1.15 }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                {user.name.split(' ')[0]}
+              </div>
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: 'var(--emerald)',
+                  fontWeight: 700,
+                }}
+              >
+                Ур. {level} • {xp} XP
+              </div>
+            </div>
           </Link>
 
           <button
@@ -86,10 +166,50 @@ export function Header() {
           style={{
             display: 'flex',
             flexDirection: 'column',
-            gap: '10px',
+            gap: '9px',
           }}
         >
-          {NAV_ITEMS.map((item) => {
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '10px 12px',
+              borderRadius: '12px',
+              background: 'var(--surface-card-inner)',
+              border: '1px solid var(--border)',
+              marginBottom: '4px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <UserAvatar
+                name={user.name}
+                customization={user.customization}
+                shopItems={shopItems}
+                size={38}
+              />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '14px' }}>
+                  {user.name}
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                  Ур. {level} • {xp} XP • 🪙 {coins}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                setMenuOpen(false);
+                openAuthModal();
+              }}
+            >
+              Роль ▾
+            </button>
+          </div>
+
+          {navItems.map((item) => {
             const isActive =
               item.href === '/'
                 ? pathname === '/'
@@ -112,7 +232,7 @@ export function Header() {
             );
           })}
           <Link
-            href="/ui-kit"
+            href="/mentors"
             onClick={() => setMenuOpen(false)}
             style={{
               padding: '11px 14px',
@@ -121,7 +241,19 @@ export function Header() {
               color: 'var(--text-secondary)',
             }}
           >
-            UI Kit • Дизайн-система
+            Команда менторов
+          </Link>
+          <Link
+            href="/contacts"
+            onClick={() => setMenuOpen(false)}
+            style={{
+              padding: '11px 14px',
+              borderRadius: '10px',
+              fontWeight: 500,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            Контакты и FAQ
           </Link>
           <div
             style={{
@@ -136,7 +268,7 @@ export function Header() {
             onClick={() => setMenuOpen(false)}
             style={{ width: '100%' }}
           >
-            Личный кабинет (Ур. {level} • {xp.toLocaleString('ru-RU')} XP)
+            Личный кабинет (Ур. {level} • 🪙 {coins})
           </Link>
         </div>
       </div>

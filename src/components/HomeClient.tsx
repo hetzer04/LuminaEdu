@@ -6,6 +6,7 @@ import { ACHIEVEMENTS, Course, TESTIMONIALS } from '@/lib/data';
 import { useApp } from './AppProvider';
 import { CourseCard } from './CourseCard';
 import { ScrollReveal } from './ScrollReveal';
+import { CustomizedName, RoleBadge, UserAvatar } from './UserAvatar';
 
 interface HomeClientProps {
   popularCourses: Course[];
@@ -15,12 +16,17 @@ interface HomeClientProps {
 export function HomeClient({ popularCourses }: HomeClientProps) {
   const {
     theme,
+    user,
     xp,
+    coins,
     level,
     nextLevelXp,
+    levelProgressPercent,
     streakDays,
     completedDaily,
+    shopItems,
     awardXp,
+    openAuthModal,
   } = useApp();
 
   const [lessonStarted, setLessonStarted] = useState(false);
@@ -32,7 +38,7 @@ export function HomeClient({ popularCourses }: HomeClientProps) {
   const [slidePage, setSlidePage] = useState(0);
   const [promoClaimed, setPromoClaimed] = useState(false);
 
-  const xpPercent = Math.min(100, Math.round((xp / nextLevelXp) * 100));
+  const xpPercent = levelProgressPercent;
   const isDomQuizDone = completedDaily.includes('js-dom-mini');
 
   const totalSlides = 3;
@@ -121,7 +127,10 @@ export function HomeClient({ popularCourses }: HomeClientProps) {
                   Подобрать курс →
                 </Link>
                 <Link href="/trajectory" className="btn btn-secondary">
-                  Открыть карту навыков
+                  Траектории навыков
+                </Link>
+                <Link href="/chat" className="btn btn-secondary">
+                  💬 Чаты и группы
                 </Link>
               </div>
 
@@ -176,15 +185,51 @@ export function HomeClient({ popularCourses }: HomeClientProps) {
                     flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ fontSize: '17px', fontWeight: 700 }}>
-                    Твоя учебная панель
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <UserAvatar
+                      name={user.name}
+                      customization={user.customization}
+                      shopItems={shopItems}
+                      size={38}
+                    />
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <CustomizedName
+                          name={user.name}
+                          customization={user.customization}
+                          shopItems={shopItems}
+                          style={{ fontSize: '15px' }}
+                        />
+                        <RoleBadge role={user.role} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={openAuthModal}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--primary)',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        Сменить роль (Студент / Ментор / Админ) →
+                      </button>
+                    </div>
                   </div>
-                  <span
-                    className="pill-badge pill-amber"
-                    style={{ textTransform: 'none', fontSize: '12.5px' }}
-                  >
-                    🔥 Серия {streakDays} дней
-                  </span>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <Link href="/shop" className="coin-pill">
+                      🪙 {coins}
+                    </Link>
+                    <span
+                      className="pill-badge pill-amber"
+                      style={{ textTransform: 'none', fontSize: '12.5px' }}
+                    >
+                      🔥 {streakDays} дн.
+                    </span>
+                  </div>
                 </div>
 
                 {/* XP LEVEL BOX */}

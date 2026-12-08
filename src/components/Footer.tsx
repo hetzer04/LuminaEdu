@@ -34,7 +34,13 @@ export function Footer() {
                 <Link href="/courses">Каталог курсов</Link>
               </li>
               <li>
-                <Link href="/trajectory">Траектория обучения</Link>
+                <Link href="/trajectory">Траектории обучения</Link>
+              </li>
+              <li>
+                <Link href="/shop">Магазин кастомизации 🪙</Link>
+              </li>
+              <li>
+                <Link href="/chat">Общие и групповые чаты</Link>
               </li>
               <li>
                 <Link href="/mentors">Менторы и контакты</Link>

@@ -1,17 +1,17 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { fetchCoursesFromDb } from '@/lib/db';
+import { getPlatformState } from '@/lib/platform-store';
 import { CoursesClient } from '@/components/CoursesClient';
 
 export const metadata: Metadata = {
   title: 'Каталог интерактивных курсов — LuminaEdu',
   description:
-    'Фильтрация IT-курсов по направлению, поиск по технологиям и интерактивный калькулятор интенсивности обучения.',
+    'Фильтрация IT-курсов по направлению, интерактивное прохождение уроков с получением XP и монет, сдача практики ментору.',
 };
 
 export const dynamic = 'force-dynamic';
 
 export default async function CoursesPage() {
-  const courses = await fetchCoursesFromDb();
-  return <CoursesClient courses={courses} />;
+  const state = await getPlatformState();
+  return <CoursesClient courses={state.courses} />;
 }

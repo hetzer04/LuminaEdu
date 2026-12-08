@@ -1,23 +1,30 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import Link from 'next/link';
 import { Course } from '@/lib/data';
+import { ExtendedCourse } from '@/lib/platform-types';
 import { useApp } from './AppProvider';
 
 interface CourseCardProps {
-  course: Course;
+  course: Course | ExtendedCourse;
   variant?: 'home' | 'catalog';
 }
 
 export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const { awardXp, addLocalBooking } = useApp();
+  const { user, awardXp } = useApp();
   const [tiltStyle, setTiltStyle] = useState<React.CSSProperties>({});
   const [modalOpen, setModalOpen] = useState(false);
-  const [studentName, setStudentName] = useState('Александр Самойлов');
-  const [studentEmail, setStudentEmail] = useState('student@tou.edu.kz');
-  const [enrolling, setEnrolling] = useState(false);
-  const [enrolledSuccess, setEnrolledSuccess] = useState(false);
+
+  const extCourse = course as ExtendedCourse;
+  const coinsReward = extCourse.coinsReward ?? Math.round(course.xp * 0.22);
+  const isEnrolled = user.enrolledCourses.includes(course.slug);
+
+  const completedCount = (extCourse.lessons ?? []).filter((l) =>
+    user.completedLessons.includes(`${course.slug}:${l.id}`)
+  ).length;
+  const totalLessons = extCourse.lessons?.length || course.syllabus.length || 4;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = cardRef.current;
@@ -44,33 +51,12 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
     });
   };
 
-  const handleEnroll = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setEnrolling(true);
-    try {
-      await fetch('/api/bookings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'course',
-          studentName,
-          studentEmail,
-          courseTitle: course.title,
-          hoursPerWeek: 8,
-          format: 'mentor',
-          promoCode: 'TOU2026',
-          monthlyPrice: Math.round(course.price * 0.85),
-          monthsDuration: 3.5,
-        }),
+  const handleQuickEnroll = async () => {
+    if (!isEnrolled) {
+      await awardXp(80, `Вы записались на курс «${course.title}»`, {
+        coins: 30,
+        enrollCourse: course.slug,
       });
-      addLocalBooking({
-        title: `Запись на курс: ${course.title}`,
-        subtitle: `${course.duration} • +${course.xp} XP • ${course.price.toLocaleString('ru-RU')} ₸/мес`,
-      });
-      awardXp(100, `Запись на вводный модуль «${course.title}»`);
-      setEnrolledSuccess(true);
-    } finally {
-      setEnrolling(false);
     }
   };
 
@@ -119,10 +105,22 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
+                  gap: '6px',
                 }}
               >
-                ★ {course.rating.toFixed(1)}
+                {isEnrolled && (
+                  <span
+                    style={{
+                      background: 'rgba(16, 185, 129, 0.85)',
+                      padding: '2px 8px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                    }}
+                  >
+                    ✓ На курсе ({completedCount}/{totalLessons})
+                  </span>
+                )}
+                <span>★ {course.rating.toFixed(1)}</span>
               </span>
             </div>
 
@@ -146,7 +144,7 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
               fontSize: '14px',
               color: 'var(--text-secondary)',
               lineHeight: 1.55,
-              marginBottom: '16px',
+              marginBottom: '14px',
               minHeight: '44px',
             }}
           >
@@ -158,13 +156,23 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
           <div
             className="caption-meta"
             style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '6px',
               color: 'var(--cyan)',
-              marginBottom: '16px',
-              paddingBottom: '14px',
+              marginBottom: '15px',
+              paddingBottom: '13px',
               borderBottom: '1px solid var(--border)',
             }}
           >
-            {course.duration} • {course.level} • +{course.xp} XP
+            <span>
+              {course.duration} • {course.level} • +{course.xp} XP
+            </span>
+            <span style={{ color: 'var(--amber)', fontWeight: 700 }}>
+              +{coinsReward} 🪙
+            </span>
           </div>
 
           <div
@@ -172,34 +180,25 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '12px',
+              gap: '8px',
             }}
           >
-            <div style={{ fontSize: '19px', fontWeight: 800 }}>
-              {course.price.toLocaleString('ru-RU')} ₸
-              {variant === 'home' && (
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  /мес
-                </span>
-              )}
-            </div>
-
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => {
-                setEnrolledSuccess(false);
-                setModalOpen(true);
-              }}
+              onClick={() => setModalOpen(true)}
             >
-              Подробнее
+              Программа
             </button>
+
+            <Link
+              href={`/courses/${course.slug}`}
+              onClick={handleQuickEnroll}
+              className="btn btn-primary btn-sm"
+              style={{ flex: 1 }}
+            >
+              {isEnrolled ? 'Учиться →' : 'Начать курс →'}
+            </Link>
           </div>
         </div>
       </article>
@@ -212,17 +211,14 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
           aria-modal="true"
           aria-label={course.title}
         >
-          <div
-            className="modal-panel"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div
               style={{
                 background: course.gradient,
                 borderRadius: '14px',
                 padding: '20px',
                 color: '#fff',
-                marginBottom: '20px',
+                marginBottom: '18px',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
@@ -240,11 +236,14 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
                 >
                   {course.category} • ★ {course.rating.toFixed(1)}
                 </div>
-                <h3 style={{ fontSize: '24px', fontWeight: 800 }}>
+                <h3 style={{ fontSize: '23px', fontWeight: 800 }}>
                   {course.title}
                 </h3>
-                <div style={{ fontSize: '13.5px', opacity: 0.92, marginTop: '4px' }}>
-                  {course.duration} • Уровень: {course.level} • Награда: +{course.xp} XP
+                <div
+                  style={{ fontSize: '13.5px', opacity: 0.94, marginTop: '4px' }}
+                >
+                  {course.duration} • {course.level} • Награда: +{course.xp} XP и +
+                  {coinsReward} 🪙
                 </div>
               </div>
               <button
@@ -268,9 +267,9 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
 
             <p
               style={{
-                fontSize: '15px',
+                fontSize: '14.5px',
                 color: 'var(--text-secondary)',
-                marginBottom: '16px',
+                marginBottom: '14px',
               }}
             >
               {course.shortDesc}
@@ -281,17 +280,21 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
                 display: 'flex',
                 flexWrap: 'wrap',
                 gap: '8px',
-                marginBottom: '20px',
+                marginBottom: '18px',
               }}
             >
               {course.tags.map((tag) => (
-                <span key={tag} className="pill-badge pill-primary" style={{ textTransform: 'none' }}>
+                <span
+                  key={tag}
+                  className="pill-badge pill-primary"
+                  style={{ textTransform: 'none' }}
+                >
                   {tag}
                 </span>
               ))}
             </div>
 
-            <div style={{ marginBottom: '22px' }}>
+            <div style={{ marginBottom: '20px' }}>
               <div
                 style={{
                   fontSize: '14px',
@@ -299,9 +302,11 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
                   marginBottom: '10px',
                 }}
               >
-                Программа обучения:
+                Интерактивные уроки курса ({course.syllabus.length}):
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div
+                style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+              >
                 {course.syllabus.map((item, idx) => (
                   <div
                     key={idx}
@@ -319,61 +324,19 @@ export function CourseCard({ course, variant = 'catalog' }: CourseCardProps) {
               </div>
             </div>
 
-            {enrolledSuccess ? (
-              <div
-                style={{
-                  padding: '16px',
-                  borderRadius: '14px',
-                  background: 'rgba(16, 185, 129, 0.12)',
-                  border: '1px solid var(--emerald)',
-                  color: 'var(--emerald)',
-                  fontWeight: 600,
-                  fontSize: '14.5px',
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <Link
+                href={`/courses/${course.slug}`}
+                onClick={() => {
+                  handleQuickEnroll();
+                  setModalOpen(false);
                 }}
+                className="btn btn-primary"
+                style={{ flex: 1 }}
               >
-                ✓ Вы успешно записаны на бесплатный вводный урок! Заявка сохранена, на ваш профиль начислено +100 XP.
-              </div>
-            ) : (
-              <form
-                onSubmit={handleEnroll}
-                style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
-              >
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                    gap: '10px',
-                  }}
-                >
-                  <input
-                    type="text"
-                    className="form-control"
-                    required
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
-                    placeholder="Ваше имя"
-                  />
-                  <input
-                    type="email"
-                    className="form-control"
-                    required
-                    value={studentEmail}
-                    onChange={(e) => setStudentEmail(e.target.value)}
-                    placeholder="Ваш email"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={enrolling}
-                  style={{ width: '100%' }}
-                >
-                  {enrolling
-                    ? 'Отправка...'
-                    : `Начать вводный урок бесплатно (+100 XP)`}
-                </button>
-              </form>
-            )}
+                Перейти к интерактивным урокам (+XP и 🪙)
+              </Link>
+            </div>
           </div>
         </div>
       )}

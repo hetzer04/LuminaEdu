@@ -18,8 +18,9 @@ const CATEGORIES = [
   { id: 'security', label: 'Кибербезопасность' },
 ] as const;
 
-export function CoursesClient({ courses }: CoursesClientProps) {
-  const { awardXp, addLocalBooking } = useApp();
+export function CoursesClient({ courses: initialCourses }: CoursesClientProps) {
+  const { courses: ctxCourses, awardXp, addLocalBooking } = useApp();
+  const courses = ctxCourses.length > 0 ? ctxCourses : initialCourses;
 
   // Filter & Search state
   const [selectedCategory, setSelectedCategory] = useState<string>('all');

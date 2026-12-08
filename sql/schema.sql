@@ -83,3 +83,11 @@ CREATE TABLE IF NOT EXISTS mentor_bookings (
   topic TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Единое состояние ролей (admin/mentor/student), курсов, траекторий,
+-- геймификации (XP, уровни, монеты, магазин кастомизации), домашек и чатов групп:
+CREATE TABLE IF NOT EXISTS lumina_platform_state (
+  id TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
